@@ -15,6 +15,7 @@ interface Props {
   user: User | null;
   profile: UserProfile | null;
   isOnline: boolean;
+  backendStatus?: 'checking' | 'connected' | 'unavailable';
   simulatedOffline: boolean;
   onToggleSimulatedOffline: () => void;
   lastSyncAt: string | null;
@@ -27,6 +28,7 @@ export default function SettingsOfflineView({
   user,
   profile,
   isOnline,
+  backendStatus = 'checking',
   simulatedOffline,
   onToggleSimulatedOffline,
   lastSyncAt,
@@ -84,9 +86,27 @@ export default function SettingsOfflineView({
 
           <div className="space-y-2 text-xs text-[#77716C]">
             <div className="flex justify-between border-b border-[#E5E4E2] pb-2">
-              <span className="text-[#77716C]">Connectivity Status</span>
+              <span className="text-[#77716C]">Internet Status</span>
               <span className={isOnline ? 'font-semibold text-[#36856A]' : 'font-semibold text-[#D69A42]'}>
                 {isOnline ? 'ONLINE' : 'OFFLINE'}
+              </span>
+            </div>
+            <div className="flex justify-between border-b border-[#E5E4E2] pb-2">
+              <span className="text-[#77716C]">Backend / API Status</span>
+              <span
+                className={
+                  backendStatus === 'connected'
+                    ? 'font-semibold text-[#36856A]'
+                    : backendStatus === 'checking'
+                      ? 'font-semibold text-[#77716C]'
+                      : 'font-semibold text-[#B87A1E]'
+                }
+              >
+                {backendStatus === 'connected'
+                  ? 'CONNECTED'
+                  : backendStatus === 'checking'
+                    ? 'CHECKING…'
+                    : 'UNAVAILABLE'}
               </span>
             </div>
             <div className="flex justify-between border-b border-[#E5E4E2] pb-2">

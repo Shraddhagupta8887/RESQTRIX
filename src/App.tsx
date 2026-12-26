@@ -83,6 +83,8 @@ const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: typeof LayoutDashb
   { id: 'simulation', label: 'Simulation Mode', icon: FlaskConical },
 ];
 
+type BackendStatus = 'checking' | 'connected' | 'unavailable';
+
 async function pingBackendHealth(): Promise<boolean> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return false;
@@ -96,6 +98,8 @@ async function pingBackendHealth(): Promise<boolean> {
       signal: controller.signal,
     });
     if (!res.ok) return false;
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) return false;
     const data = await res.json();
     return Boolean(data?.ok);
   } catch {
@@ -112,12 +116,14 @@ export default function App() {
 
   const [selectedLocation, setSelectedLocation] = useState<SelectedLocation>(() => loadInitialLocation());
 
-  const [backendReachable, setBackendReachable] = useState<boolean>(
+  const [browserOnline, setBrowserOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   );
+  const [backendStatus, setBackendStatus] = useState<BackendStatus>('checking');
   const [checkingConn, setCheckingConn] = useState(false);
   const [simulatedOffline, setSimulatedOffline] = useState(false);
-  const isOnline = backendReachable && !simulatedOffline;
+  const isOnline = browserOnline && !simulatedOffline;
+  const isBackendConnected = isOnline && backendStatus === 'connected';
 
   const [user, setUser] = useState<User | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -148,20 +154,41 @@ export default function App() {
   }, []);
 
   const verifyConnectivity = useCallback(async () => {
+    const onlineNow = typeof navigator !== 'undefined' ? navigator.onLine : true;
+    setBrowserOnline(onlineNow);
+    if (!onlineNow) {
+      setBackendStatus('unavailable');
+      return false;
+    }
     setCheckingConn(true);
+    setBackendStatus('checking');
     const ok = await pingBackendHealth();
-    setBackendReachable(ok);
+    setBackendStatus(ok ? 'connected' : 'unavailable');
     setCheckingConn(false);
     return ok;
   }, []);
 
   useEffect(() => {
     verifyConnectivity();
-    const onOnline = () => verifyConnectivity();
-    const onOffline = () => setBackendReachable(false);
+    const onOnline = () => {
+      setBrowserOnline(true);
+      void verifyConnectivity();
+    };
+    const onOffline = () => {
+      setBrowserOnline(false);
+      setBackendStatus('unavailable');
+    };
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
-    const intervalId = window.setInterval(verifyConnectivity, 20000);
+    const intervalId = window.setInterval(() => {
+      const onlineNow = typeof navigator !== 'undefined' ? navigator.onLine : true;
+      setBrowserOnline(onlineNow);
+      if (onlineNow) {
+        void verifyConnectivity();
+      } else {
+        setBackendStatus('unavailable');
+      }
+    }, 30000);
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
@@ -186,14 +213,19 @@ export default function App() {
     }
     try {
       const res = await apiFetch('/api/emergency-requests');
-      if (res.ok) {
+      const contentType = res.headers.get('content-type') || '';
+      if (res.ok && contentType.includes('application/json')) {
         const data = await res.json();
         const list = (data.requests as EmergencyRequest[]) ?? [];
         setRequests(list);
         await cacheEmergencyRequests(list);
+        setBackendStatus('connected');
+      } else {
+        setBackendStatus('unavailable');
+        setRequests(await getCachedEmergencyRequests());
       }
     } catch {
-      setBackendReachable(false);
+      setBackendStatus('unavailable');
       setRequests(await getCachedEmergencyRequests());
     }
   }, [isOnline]);
@@ -211,22 +243,27 @@ export default function App() {
 
     try {
       const res = await apiFetch('/api/dashboard');
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        throw new Error('Backend API is not responding with JSON on this deployment.');
+      }
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Could not reach command server.');
       const snap = data as DashboardSnapshot;
+      setBackendStatus('connected');
       setSnapshot(snap);
       await cacheDashboardSnapshot(snap);
       await setLastSyncAt(snap.syncedAt);
       setLastSyncState(snap.syncedAt);
       await fetchRequests();
     } catch (err) {
-      setBackendReachable(false);
+      setBackendStatus('unavailable');
       const cached = await getCachedDashboardSnapshot();
       if (cached) {
         setSnapshot(cached);
-        setLoadError('Live backend unreachable — showing last cached offline data.');
+        setLoadError('Backend API unavailable — showing last cached offline data.');
       } else {
-        setLoadError(err instanceof Error ? err.message : 'Unable to load RESQTRIX data.');
+        setLoadError(err instanceof Error ? err.message : 'Backend API unavailable — unable to load RESQTRIX database records.');
       }
     } finally {
       setLoading(false);
@@ -340,10 +377,10 @@ export default function App() {
   }, [fetchDashboard, refreshPending]);
 
   useEffect(() => {
-    if (isOnline) {
+    if (isBackendConnected) {
       syncPendingQueue();
     }
-  }, [isOnline, syncPendingQueue]);
+  }, [isBackendConnected, syncPendingQueue]);
 
   const handleToggleRoad = async (id: number, status: 'open' | 'congested' | 'blocked') => {
     if (!isOnline) {
@@ -557,6 +594,13 @@ export default function App() {
                   ? 'border-[#36856A]/35 bg-[#EEF7F3] text-[#26644E]'
                   : 'border-[#D69A42]/45 bg-[#FDF7EC] text-[#7D5311]'
               }`}
+              title={
+                isOnline
+                  ? 'Device internet connection is active (navigator.onLine)'
+                  : simulatedOffline
+                    ? 'Simulated offline test mode is enabled'
+                    : 'No internet connection detected on this device'
+              }
             >
               {isOnline ? (
                 <Wifi className="h-3.5 w-3.5 text-[#36856A]" />
@@ -571,6 +615,36 @@ export default function App() {
                     : 'OFFLINE'}
               </span>
             </div>
+
+            {isOnline && (
+              <div
+                className={`hidden items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold lg:inline-flex ${
+                  backendStatus === 'connected'
+                    ? 'border-[#36856A]/30 bg-[#EEF7F3] text-[#26644E]'
+                    : backendStatus === 'checking'
+                      ? 'border-[#E5E4E2] bg-[#FAF9F7] text-[#77716C]'
+                      : 'border-[#B49A86]/50 bg-[#FDF7EC] text-[#7D5311]'
+                }`}
+                title="Live status of the /api/health backend endpoint"
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    backendStatus === 'connected'
+                      ? 'bg-[#36856A]'
+                      : backendStatus === 'checking'
+                        ? 'animate-pulse bg-[#B49A86]'
+                        : 'bg-[#D69A42]'
+                  }`}
+                />
+                <span>
+                  {backendStatus === 'connected'
+                    ? 'API LIVE'
+                    : backendStatus === 'checking'
+                      ? 'API CHECKING'
+                      : 'API UNAVAILABLE'}
+                </span>
+              </div>
+            )}
 
             <button
               type="button"
@@ -619,9 +693,16 @@ export default function App() {
         {!isOnline && (
           <div className="border-b border-[#D69A42]/35 bg-[#FDF7EC] px-6 py-2 text-xs text-[#7D5311]">
             <span className="font-semibold">
-              {simulatedOffline ? 'Simulated Offline Test Mode:' : 'Offline — Backend Unreachable:'}
+              {simulatedOffline ? 'Simulated Offline Test Mode:' : 'Offline — No Internet Connection:'}
             </span>{' '}
             SOS requests submitted now are saved locally on this device and are{' '}
+            <span className="font-semibold underline">NOT sent to rescue services</span>. For immediate emergencies in India, call 112.
+          </div>
+        )}
+        {isOnline && backendStatus === 'unavailable' && (
+          <div className="border-b border-[#B49A86]/35 bg-[#FDF7EC] px-6 py-2 text-xs text-[#7D5311]">
+            <span className="font-semibold">Internet connected · Backend API unavailable:</span>{' '}
+            Database sync is currently unreachable. SOS requests submitted now are saved locally on this device and are{' '}
             <span className="font-semibold underline">NOT sent to rescue services</span>. For immediate emergencies in India, call 112.
           </div>
         )}
@@ -639,6 +720,7 @@ export default function App() {
               <CommandCenterView
                 snapshot={snapshot}
                 isOnline={isOnline}
+                backendStatus={backendStatus}
                 pendingCount={pendingCount}
                 failedCount={failedCount}
                 lastSyncAt={lastSyncAt}

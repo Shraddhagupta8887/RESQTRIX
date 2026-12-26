@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
   AlertTriangle,
@@ -21,6 +22,10 @@ import type {
   RealFacility,
   SelectedLocation,
 } from '../types/resqtrix.ts';
+
+// Vite pre-bundles maplibre-gl under .vite/deps in dev and assets/ in prod,
+// which breaks MapLibre v6's relative import.meta.url worker lookup.
+maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
 interface Props {
   selectedLocation: SelectedLocation;

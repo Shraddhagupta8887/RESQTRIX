@@ -14,6 +14,7 @@ import LiveAlertsPanel from './LiveAlertsPanel.tsx';
 interface Props {
   snapshot: DashboardSnapshot | null;
   isOnline: boolean;
+  backendStatus?: 'checking' | 'connected' | 'unavailable';
   pendingCount: number;
   failedCount: number;
   lastSyncAt: string | null;
@@ -25,6 +26,7 @@ interface Props {
 export default function CommandCenterView({
   snapshot,
   isOnline,
+  backendStatus = 'checking',
   pendingCount,
   failedCount,
   lastSyncAt,
@@ -138,7 +140,7 @@ export default function CommandCenterView({
         </div>
 
         <div className="rq-panel rounded-xl p-4">
-          <div className="text-xs text-[#77716C]">Connectivity &amp; Sync</div>
+          <div className="text-xs text-[#77716C]">Connectivity &amp; API</div>
           <div
             className={`font-display mt-1.5 text-xl font-bold ${
               isOnline ? 'text-[#36856A]' : 'text-[#D69A42]'
@@ -147,7 +149,23 @@ export default function CommandCenterView({
             {isOnline ? 'ONLINE' : 'OFFLINE'}
           </div>
           <div className="mt-1 text-[11px] text-[#77716C]">
-            {lastSyncAt ? `Last sync ${formatRelativeTime(lastSyncAt)}` : 'Not synced yet'}
+            API:{' '}
+            <span
+              className={
+                backendStatus === 'connected'
+                  ? 'font-medium text-[#36856A]'
+                  : backendStatus === 'checking'
+                    ? 'font-medium text-[#77716C]'
+                    : 'font-medium text-[#B87A1E]'
+              }
+            >
+              {backendStatus === 'connected'
+                ? 'Connected'
+                : backendStatus === 'checking'
+                  ? 'Checking…'
+                  : 'Unavailable'}
+            </span>
+            {lastSyncAt ? ` · Sync ${formatRelativeTime(lastSyncAt)}` : ' · Not synced'}
           </div>
         </div>
       </div>
