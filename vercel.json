@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "https://resqtrix.onrender.com/api/$1"
+    }
+  ]
+}
