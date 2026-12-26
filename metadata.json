@@ -1,0 +1,6 @@
+{
+  "name": "RESQTRIX — AI Crisis Intelligence & Rescue Command Center",
+  "description": "When Every Second Matters. Full-stack AI crisis intelligence, 3D digital twin city, smart resource optimization, virtual rescue robot fleet simulation, and offline-first emergency command center.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
